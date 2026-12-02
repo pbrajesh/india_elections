@@ -1,0 +1,225 @@
+<header>
+  <div>
+    <h1>India Lok Sabha Elections</h1>
+    <div class="muted sub">Results 1951–2024 by constituency · candidate affidavits 2004–2024</div>
+  </div>
+  <div class="filters">
+    <label>Election
+      <select [ngModel]="year()" (ngModelChange)="setYear($event)">
+        @for (e of meta()?.elections ?? []; track e.year) {
+          <option [ngValue]="e.year">{{ e.year }} · {{ ordinal(e.lok_sabha) }} Lok Sabha</option>
+        }
+      </select>
+    </label>
+    <label>State / UT
+      <select [ngModel]="stateCode()" (ngModelChange)="stateCode.set($event)">
+        <option [ngValue]="null">All India</option>
+        @for (s of states(); track s.state_code) { <option [ngValue]="s.state_code">{{ s.state_name }} ({{ s.seats }})</option> }
+      </select>
+    </label>
+    <label>Party
+      <select [ngModel]="party()" (ngModelChange)="setParty($event)">
+        <option [ngValue]="null">All parties</option>
+        @for (p of partyOptions(); track p.party) { <option [ngValue]="p.party">{{ p.party }} · {{ p.won }} seats</option> }
+      </select>
+    </label>
+    <label class="wide">Colour by
+      <select [ngModel]="colorBy()" (ngModelChange)="colorBy.set($event)">
+        @for (o of colorOptions(); track o.id) { <option [ngValue]="o.id">{{ o.label }}</option> }
+      </select>
+    </label>
+    <label class="wide">Constituency
+      <input list="seat-names" placeholder="Type a constituency…" [ngModel]="seatQuery()"
+             (ngModelChange)="seatQuery.set($event); pickSeatByName($event)" />
+      <datalist id="seat-names">
+        @for (r of inView(); track r.constituency_id) { <option [value]="seatLabel(r)"></option> }
+      </datalist>
+    </label>
+    <label class="wide">Candidate search
+      <input placeholder="Name, any election…" [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" />
+    </label>
+    <label class="check"><input type="checkbox" [ngModel]="showBorders()" (ngModelChange)="showBorders.set($event)" /> Borders</label>
+  </div>
+</header>
+
+@if (error(); as e) { <div class="banner">{{ e }}</div> }
+@if (searchHits().length) {
+  <div class="search-results">
+    <div class="sr-head"><strong>{{ searchHits().length }} matches</strong> <button class="link" (click)="searchQuery.set('')">close</button></div>
+    @for (h of searchHits(); track h.candidate_id) {
+      <button class="hit" (click)="goTo(h)">
+        <span class="swatch" [style.background]="partyColor(h.party, h.year)"></span>
+        {{ h.candidate_name }} <span class="muted">({{ h.party }})</span> · {{ h.pc_name }}, {{ h.state_name }} · {{ h.year }}
+        @if (h.won) { <span class="won">won</span> }
+      </button>
+    }
+  </div>
+}
+
+<main>
+  <section class="map-panel">
+    @if (pointsMode()) {
+      <div class="banner info">No constituency boundary maps exist for {{ year() }}. Each seat is a dot placed at a later
+        constituency or district of the same name ({{ located() }} of {{ results()?.length }} placed).</div>
+    }
+    @if (topology(); as topo) {
+      <app-pc-map [topology]="topo" [fill]="fill()" [dim]="dim()" [tooltip]="tooltip()"
+                  [points]="points()" [pointFill]="pointFill()" [pointDim]="pointDim()" [pointTooltip]="pointTip()"
+                  [selectedKey]="selected()?.geo_key ?? null" [selectedPoint]="pointsMode() ? selectedId() : null"
+                  [focus]="focus()" [showBorders]="showBorders()"
+                  (shapeClick)="selectKey($event)" (pointClick)="selectSeat($event)" />
+    } @else { <div class="placeholder">Loading map…</div> }
+    <div class="legend">
+      <div class="legend-title">{{ legend().title }}</div>
+      <div class="legend-row">
+        @for (i of legend().items; track i.label) {
+          <span class="legend-item" [class.clickable]="$any(i).party" [class.active]="$any(i).party && $any(i).party === party()"
+                (click)="$any(i).party && togglePartyFilter($any(i).party)">
+            <span class="swatch" [style.background]="i.color"></span>{{ i.label }}
+          </span>
+        }
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    @if (election(); as e) {
+      <div class="card headline">
+        <h2>{{ e.year }} general election <span class="muted">· {{ ordinal(e.lok_sabha) }} Lok Sabha{{ stateName() ? ' · ' + stateName() : '' }}</span></h2>
+        <dl class="stats">
+          <dt>Seats</dt><dd>{{ stateName() ? inView().length + ' of ' + e.seats : e.seats }}</dd>
+          <dt>Candidates</dt><dd>{{ num(e.candidates) }}</dd>
+          <dt>Turnout</dt><dd>{{ num(e.turnout, 2) }}%</dd>
+          <dt>Boundaries</dt><dd>{{ e.delimitation }}</dd>
+        </dl>
+      </div>
+    }
+
+    @if (detail(); as d) {
+      <div class="card detail">
+        <div class="card-head">
+          <h2>{{ d.pc_name }} <span class="muted">{{ d.state_name }} · seat {{ d.pc_no }}{{ d.reserved && d.reserved !== 'GEN' ? ' · ' + d.reserved : '' }}</span></h2>
+          <button class="link" (click)="selectedId.set(null)">close</button>
+        </div>
+        <dl class="stats">
+          <dt>Winner</dt><dd><span class="swatch" [style.background]="partyColor(d.winner_party)"></span> {{ d.winner }} ({{ d.winner_party }})</dd>
+          @if (d.margin_votes !== null) { <dt>Margin</dt><dd>{{ num(d.margin_votes) }} votes ({{ num(d.margin_pct, 2) }} pts)</dd> }
+          <dt>Electors</dt><dd>{{ num(d.electors) }}</dd>
+          <dt>Turnout</dt><dd>{{ num(d.turnout, 2) }}%</dd>
+          @if (d.nota_votes) { <dt>NOTA</dt><dd>{{ num(d.nota_votes) }}</dd> }
+          @if (d.map_name) { <dt>Map</dt><dd>{{ d.map_name }} ({{ d.boundary_set }} boundaries, {{ num(d.map_area_sq_km) }} km²)</dd> }
+          @else if (d.point_source) { <dt>Location</dt><dd class="muted">approximate: {{ d.point_source }}</dd> }
+        </dl>
+        <div class="table-scroll">
+          <table class="cands">
+            <thead><tr><th>Candidate</th><th class="v">Votes</th><th class="v">%</th>
+              @if (year() >= 2004) { <th>Education</th><th class="v">Cases</th><th class="v">Assets</th> }</tr></thead>
+            <tbody>
+              @for (c of d.candidates; track c.candidate_id) {
+                <tr [class.won]="c.won">
+                  <td><span class="swatch" [style.background]="partyColor(c.party)"></span> {{ c.candidate_name }}
+                    <span class="muted" [title]="c.party_name ?? ''">{{ c.party }}</span>
+                    @if (c.age) { <span class="muted">· {{ c.sex ? c.sex + ', ' : '' }}{{ c.age }}</span> }</td>
+                  <td class="v">{{ c.uncontested ? 'unopposed' : num(c.votes) }}</td>
+                  <td class="v">{{ num(c.vote_share, 1) }}</td>
+                  @if (year() >= 2004) {
+                    <td>{{ c.affidavit_id ? (c.education ?? '–') : '' }}</td>
+                    <td class="v" [class.flag]="(c.criminal_cases ?? 0) > 0">{{ c.affidavit_id ? (c.criminal_cases ?? '–') : '' }}</td>
+                    <td class="v" [title]="c.liabilities !== null ? 'Liabilities ' + crore(c.liabilities) : ''">{{ c.affidavit_id ? crore(c.assets) : '' }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (year() >= 2004) { <p class="note muted">Affidavit columns: self-declared figures transcribed by ADR/MyNeta. Cases are pending cases, not convictions. Blank = no affidavit found.</p> }
+        @if (d.history.length > 1) {
+          <h3>This seat in other elections</h3>
+          <table class="hist">
+            @for (h of d.history; track h.constituency_id) {
+              <tr [class.sel]="h.constituency_id === d.constituency_id" (click)="goTo(h)">
+                <td class="n">{{ h.year }}</td>
+                <td><span class="swatch" [style.background]="partyColor(h.winner_party, h.year)"></span> {{ h.winner_party }}</td>
+                <td>{{ h.winner }}</td><td class="v">{{ num(h.winner_share, 1) }}%</td>
+              </tr>
+            }
+          </table>
+        }
+        @if (d.source_url) { <p class="note"><a [href]="d.source_url" target="_blank" rel="noopener">ECI statistical report</a></p> }
+      </div>
+    }
+
+    <div class="card">
+      <div class="card-head"><h2>Seats and votes {{ stateName() ? 'in ' + stateName() : '' }}</h2><span class="muted small">click a party to filter</span></div>
+      <table class="parties">
+        <thead><tr><th>Party</th><th class="v">Contested</th><th class="v">Won</th><th class="v">Votes %</th></tr></thead>
+        <tbody>
+          @for (p of partyRows().slice(0, 15); track p.party) {
+            <tr [class.sel]="p.party === party()" (click)="togglePartyFilter(p.party)" [title]="partyName(p.party)">
+              <td><span class="swatch" [style.background]="partyColor(p.party)"></span> {{ p.party }}</td>
+              <td class="v">{{ p.contested }}</td><td class="v"><strong>{{ p.won }}</strong></td><td class="v">{{ num(p.vote_share, 2) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (party(); as p) {
+      <div class="card">
+        <div class="card-head"><h2>{{ p }} seats, 1951–2024</h2><button class="link" (click)="setParty(null)">clear party</button></div>
+        <div class="muted small">{{ partyName(p) }}</div>
+        <app-seats-chart [data]="trend()" [years]="yearsAsc()" [party]="p" [color]="partyColor(p)" [year]="year()" (pick)="setYear($event)" />
+      </div>
+    }
+
+    @if (year() >= 2004 && affAll(); as a) {
+      <div class="card">
+        <h2>Candidate affidavits {{ stateName() ? 'in ' + stateName() : '' }}</h2>
+        <dl class="stats">
+          <dt>Winners with criminal cases</dt><dd>{{ a.winners_with_cases }} of {{ a.winners }} ({{ num(100 * a.winners_with_cases / a.winners, 0) }}%)</dd>
+          <dt>All candidates with cases</dt><dd>{{ num(a.with_cases) }} of {{ num(a.candidates) }}</dd>
+          <dt>Median assets, winners</dt><dd>{{ crore(a.median_assets_winners) }}</dd>
+          <dt>Median assets, all</dt><dd>{{ crore(a.median_assets) }}</dd>
+        </dl>
+        <table class="parties">
+          <thead><tr><th>Party</th><th class="v">Winners</th><th class="v">with cases</th><th class="v">Median assets (winners)</th></tr></thead>
+          <tbody>
+            @for (r of affParties(); track r.party) {
+              <tr (click)="togglePartyFilter(r.party)" [class.sel]="r.party === party()">
+                <td><span class="swatch" [style.background]="partyColor(r.party)"></span> {{ r.party }}</td>
+                <td class="v">{{ r.winners }}</td><td class="v">{{ r.winners_with_cases }}</td><td class="v">{{ crore(r.median_assets_winners) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <p class="note muted">Assets are missing for about a quarter of affidavits in the source; medians skip them.</p>
+      </div>
+    }
+
+    <div class="card ranking">
+      <div class="card-head">
+        <h2>Constituencies <span class="muted">{{ seatList().length }}</span></h2>
+        <button class="link" (click)="downloadCsv()">Download CSV</button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          @for (r of seatList(); track r.constituency_id) {
+            <tr [class.sel]="r.constituency_id === selectedId()" (click)="selectSeat(r.constituency_id)">
+              <td>{{ r.pc_name }} <span class="muted">{{ stateCode() ? '' : r.state_name }}</span></td>
+              <td><span class="swatch" [style.background]="partyColor(r.winner_party)"></span> {{ r.winner_party }}</td>
+              <td class="v">{{ r.margin_pct !== null ? num(r.margin_pct, 1) : '' }}</td>
+            </tr>
+          }
+        </table>
+      </div>
+      <div class="muted small">Last column: margin in percentage points.</div>
+    </div>
+
+    <p class="source muted">
+      Results: Election Commission of India statistical reports, via the open
+      <a href="https://github.com/sameerumralkar/india-lok-sabha-results" target="_blank" rel="noopener">india-lok-sabha-results</a> database.
+      Affidavits: <a href="https://www.myneta.info/" target="_blank" rel="noopener">MyNeta</a> (ADR) transcriptions.
+      Boundaries: ECI GIS layers and DataMeet (1976 and 2008 delimitations), 2024 map by shijithpk.
+    </p>
+  </aside>
+</main>

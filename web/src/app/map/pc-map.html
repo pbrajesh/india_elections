@@ -1,0 +1,11 @@
+<div class="map-wrap">
+  <svg #svg role="img" aria-label="Map of India showing Lok Sabha constituencies coloured by result"></svg>
+  <div class="zoom-controls">
+    <button type="button" (click)="zoomBy(1.6)" title="Zoom in" aria-label="Zoom in">+</button>
+    <button type="button" (click)="zoomBy(1 / 1.6)" title="Zoom out" aria-label="Zoom out">−</button>
+    <button type="button" (click)="resetZoom()" title="Reset view" aria-label="Reset view">⟲</button>
+  </div>
+  @if (tip(); as t) {
+    <div class="tooltip" [style.left.px]="t.x + 14" [style.top.px]="t.y + 14" [innerHTML]="t.html"></div>
+  }
+</div>
